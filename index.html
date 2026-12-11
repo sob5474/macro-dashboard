@@ -22,10 +22,9 @@
     const params = new URLSearchParams(location.search);
     const candidate = params.get('symbol') || 'CAPITALCOM:US100';
     const symbol = /^[A-Za-z0-9_]+:[A-Za-z0-9_.!\-]+$/.test(candidate) ? candidate : 'CAPITALCOM:US100';
-    const theme = params.get('theme') === 'dark' ? 'dark' : 'light';
-    const dark = theme === 'dark';
-    const background = dark ? '#20252a' : '#ffffff';
-    const small = window.innerWidth < 420;
+    // Keep the dashboard light even for existing Notion URLs containing theme=dark.
+    const theme = 'light';
+    const background = '#ffffff';
     document.title = symbol + ' | Macro Chart';
     document.documentElement.style.background = background;
     document.body.style.background = background;
@@ -44,16 +43,16 @@
       hideMarketStatus: true, hideSymbolLogo: false,
       scalePosition: 'right', scaleMode: 'Normal', noTimeScale: false,
       fontFamily: '-apple-system, BlinkMacSystemFont, Trebuchet MS, Roboto, Ubuntu, sans-serif',
-      fontSize: '10', headerFontSize: small ? 'medium' : 'large',
+      fontSize: '10', headerFontSize: 'medium',
       valuesTracking: '1', changeMode: 'price-and-percent',
       chartType: 'area', lineWidth: 2, lineType: 0,
-      lineColor: dark ? 'rgba(110, 183, 145, 1)' : 'rgba(56, 122, 87, 1)',
-      topColor: dark ? 'rgba(110, 183, 145, 0.12)' : 'rgba(56, 122, 87, 0.10)',
+      lineColor: 'rgba(56, 122, 87, 1)',
+      topColor: 'rgba(56, 122, 87, 0.10)',
       bottomColor: 'rgba(56, 122, 87, 0)',
       backgroundColor: background,
-      gridLineColor: dark ? 'rgba(220, 230, 235, 0.07)' : 'rgba(46, 46, 46, 0.05)',
-      fontColor: dark ? '#b4bec5' : '#71777d',
-      widgetFontColor: dark ? '#e4e9e7' : '#202523',
+      gridLineColor: 'rgba(46, 46, 46, 0.05)',
+      fontColor: '#71777d',
+      widgetFontColor: '#202523',
       dateRanges: ['12m|1D', '60m|1W', 'all|1M'],
       dateFormat: 'yyyy-MM-dd'
     });
