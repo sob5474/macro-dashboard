@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Macro Chart | Overview v3</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { width:100%; height:100%; margin:0; padding:0; background:#fff; }
+    .tradingview-widget-container { display:flex; flex-direction:column; width:100%; height:100%; min-width:0; }
+    .tradingview-widget-container__widget { flex:1 1 auto; height:calc(100% - 24px); min-height:0; width:100%; }
+    .tradingview-widget-copyright { flex:0 0 24px; text-align:center; font:11px/24px -apple-system,BlinkMacSystemFont,Arial,sans-serif; color:#777b80; }
+    .tradingview-widget-copyright a { color:inherit; text-decoration:none; }
+  </style>
+</head>
+<body>
+  <div class="tradingview-widget-container" id="chart">
+    <div class="tradingview-widget-container__widget"></div>
+    <div class="tradingview-widget-copyright"><a id="symbol-link" href="https://www.tradingview.com/" rel="noopener nofollow" target="_blank">Chart</a><span class="trademark"> by TradingView</span><span style="color:#8a908e;font-size:10px"> · Overview v3</span></div>
+  </div>
+  <script>
+    const params = new URLSearchParams(location.search);
+    const candidate = params.get('symbol') || 'CAPITALCOM:US100';
+    const symbol = /^[A-Za-z0-9_]+:[A-Za-z0-9_.!\-]+$/.test(candidate) ? candidate : 'CAPITALCOM:US100';
+    // Keep the dashboard light even for existing Notion URLs containing theme=dark.
+    const theme = 'light';
+    const background = '#ffffff';
+    document.title = symbol + ' | Macro Chart | Overview v3';
+    document.documentElement.style.background = background;
+    document.body.style.background = background;
+    const link = document.getElementById('symbol-link');
+    link.href = 'https://www.tradingview.com/symbols/' + encodeURIComponent(symbol.replace(':','-')) + '/';
+    link.textContent = symbol.split(':')[1] + ' value';
+    const widget = document.createElement('script');
+    widget.type = 'text/javascript';
+    widget.async = true;
+    widget.src = 'https://s3.tradingview.com/external-embedding/embed-widget-symbol-overview.js';
+    widget.textContent = JSON.stringify({
+      symbols: [[symbol.split(':')[1], symbol + '|12M']],
+      chartOnly: false, autosize: true, width: '100%', height: '100%',
+      locale: 'en', colorTheme: theme, isTransparent: false,
+      showVolume: false, showMA: false, hideDateRanges: false,
+      hideMarketStatus: true, hideSymbolLogo: false,
+      scalePosition: 'right', scaleMode: 'Normal', noTimeScale: false,
+      fontFamily: '-apple-system, BlinkMacSystemFont, Trebuchet MS, Roboto, Ubuntu, sans-serif',
+      fontSize: '10', headerFontSize: 'medium',
+      valuesTracking: '1', changeMode: 'price-and-percent',
+      chartType: 'area', lineWidth: 2, lineType: 0,
+      lineColor: 'rgba(56, 122, 87, 1)',
+      topColor: 'rgba(56, 122, 87, 0.10)',
+      bottomColor: 'rgba(56, 122, 87, 0)',
+      backgroundColor: background,
+      gridLineColor: 'rgba(46, 46, 46, 0.05)',
+      fontColor: '#71777d',
+      widgetFontColor: '#202523',
+      dateRanges: ['12m|1D', '60m|1W', 'all|1M'],
+      upColor: '#387A57', downColor: '#b85151',
+      dateFormat: 'yyyy-MM-dd'
+    });
+    widget.onerror = () => { document.querySelector('.tradingview-widget-container__widget').textContent = 'TradingView widget could not load. Check your connection or content blocker.'; };
+    document.getElementById('chart').appendChild(widget);
+  </script>
+</body>
+</html>
