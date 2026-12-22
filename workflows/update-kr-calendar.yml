@@ -1,0 +1,158 @@
+name: Refresh Korean macro calendar
+on:
+  schedule:
+    - cron: '17 21 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: kr-calendar-refresh
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Refresh public release schedules
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import datetime as dt
+          from pathlib import Path
+          import html
+          from html.parser import HTMLParser
+          import json
+          import re
+          import urllib.request
+          from zoneinfo import ZoneInfo
+          
+          ROOT=Path('.')
+          DATE=dt.datetime.now(ZoneInfo('Asia/Seoul')).date()
+          SEED=ROOT/'calendar-kr-v2.html'
+          OUTPUT=ROOT/'kr-calendar-data.json'
+          CODES={
+            'ppi':('생산자물가 (PPI)','물가','bok'),
+            'cpi':('소비자물가 (CPI)','물가','mods'),
+            'ccsi':('소비자심리지수 (CCSI)','심리','bok'),
+            'bsi':('기업경기·경제심리지수','심리','bok'),
+            'bop':('국제수지','대외','bok'),
+            'tradeprice':('수출입물가·무역지수','대외','bok'),
+            'gdp':('GDP 성장률 (속보)','경기','bok'),
+            'gnip':('국민소득·GDP (잠정)','경기','bok'),
+            'activity':('산업활동동향','경기','mods'),
+            'jobs':('고용동향','고용','mods'),
+          }
+          class Rows(HTMLParser):
+              def __init__(self):
+                  super().__init__(convert_charrefs=True)
+                  self.rows=[];self.row=None;self.cell=None;self.text=[]
+              def handle_starttag(self,tag,attrs):
+                  if tag=='tr':self.row=[]
+                  elif tag in ('td','th') and self.row is not None:self.cell=[]
+                  elif tag=='br' and self.cell is not None:self.cell.append(' ')
+              def handle_data(self,d):
+                  self.text.append(d)
+                  if self.cell is not None:self.cell.append(d)
+              def handle_endtag(self,tag):
+                  if tag in ('td','th') and self.cell is not None:
+                      self.row.append(' '.join(''.join(self.cell).split()));self.cell=None
+                  elif tag=='tr' and self.row is not None:
+                      if self.row:self.rows.append(self.row)
+                      self.row=None
+          def webpage(url):
+              req=urllib.request.Request(url,headers={'User-Agent':'MacroCalendar/1.0 (public statistics release calendar)','Accept':'text/html,application/xhtml+xml','Accept-Language':'ko'})
+              with urllib.request.urlopen(req,timeout=25) as r:
+                  if r.status!=200:raise ValueError('HTTP '+str(r.status))
+                  raw=r.read(8_000_001)
+                  if len(raw)>8_000_000:raise ValueError('response too large')
+                  enc=r.headers.get_content_charset() or 'utf-8'
+                  return raw.decode(enc,errors='replace')
+          def classify(title,source):
+              s=re.sub(r'\s+','',title)
+              if source=='mods':
+                  for x,k in [('소비자물가동향','cpi'),('산업활동동향','activity'),('고용동향','jobs')]:
+                      if re.fullmatch(r'20\d{2}년\d{1,2}월(?:및연간)?'+x+r'(?:\(잠정\))?',s):return k
+              if source=='bok':
+                  for x,k in [('생산자물가지수','ppi'),('소비자동향조사','ccsi'),('기업경기조사','bsi'),('수출입물가지수','tradeprice'),('실질국내총생산','gdp'),('국민소득','gnip')]:
+                      if x in s:return k
+                  if re.search(r'\d+월국제수지(?:\(잠정\))?$',s):return 'bop'
+          def period(title,code):
+              p=re.search(r'(20\d{2})\s*년\s*([1-4])\s*/\s*4\s*분기',title) or re.search(r'(20\d{2})\s*년\s*([1-4])\s*분기',title)
+              if p and code in ('gdp','gnip'):return f'{p[1]}-Q{p[2]}'
+              p=re.search(r'(20\d{2})\s*년\s*(\d{1,2})\s*월',title)
+              if p and 1<=int(p[2])<=12:return f'{p[1]}-{int(p[2]):02}'
+          def parse(page,source):
+              doc=Rows();doc.feed(page)
+              if source=='mods':
+                  # Month heading is taken from the actual government page, never guessed.
+                  heading=re.search(r'(20\d{2})\s*년\s*(\d{1,2})\s*월\s*보도계획',' '.join(doc.text))
+                  if not heading:raise ValueError('monthly schedule heading missing')
+                  year,month=map(int,heading.groups())
+              result={}
+              for row in doc.rows:
+                  if len(row)<3:continue
+                  date_text,time,title=row[:3]
+                  if source=='bok':
+                      m=re.fullmatch(r'(20\d{2})-(\d{2})-(\d{2})',date_text)
+                      if not m:continue
+                      y,mo,d=map(int,m.groups())
+                  else:
+                      m=re.match(r'(\d{1,2})\s*\.\s*(\d{1,2})\s*\.',date_text)
+                      if not m:continue
+                      mo,d=map(int,m.groups());y=year
+                      if mo!=month:continue
+                  code=classify(title,source)
+                  if not code:continue
+                  p=period(title,code)
+                  if not p:continue
+                  try:date=dt.date(y,mo,d).isoformat()
+                  except ValueError:continue
+                  if not re.fullmatch(r'\d{1,2}:\d{2}',time):continue
+                  h,mi=map(int,time.split(':'))
+                  if not 0<=h<24 or not 0<=mi<60:continue
+                  name,cat,src=CODES[code]
+                  event=dict(code=code,date=date,time=f'{h:02}:{mi:02}',period=p,name=name,category=cat,source=src)
+                  # Reject conflicting duplicate rows rather than replacing a schedule silently.
+                  key=(code,p)
+                  if key in result and result[key]!=event:raise ValueError('conflicting date for '+str(key))
+                  result[key]=event
+              if not result:raise ValueError('no matching schedule rows')
+              return list(result.values())
+          def main():
+              seed=json.loads(re.search(r'<script type="application/json" id="seed">(.*?)</script>',SEED.read_text(encoding='utf-8'),re.S).group(1))
+              old=json.loads(OUTPUT.read_text(encoding='utf-8')) if OUTPUT.exists() else seed
+              merged={(e['code'],e['period']):e for e in seed['events']}
+              merged.update({(e['code'],e['period']):e for e in old['events']})
+              checked=dict(old.get('checked',seed['checked']))
+              failures=0
+              for source in ('bok','mods'):
+                  try:
+                      records=parse(webpage(seed['sources'][source]),source)
+                      # Keep old dates until a matching official reference period is published.
+                      # Past records are preserved only within the seed coverage or current year.
+                      records=[e for e in records if e['date']>='2026-12-01']
+                      if not records:raise ValueError('no records in coverage')
+                      for e in records:merged[(e['code'],e['period'])]=e
+                      checked[source]=DATE.isoformat()
+                      print(source,'updated',len(records),'records')
+                  except Exception as exc:
+                      failures+=1
+                      print('::warning::'+source+' refresh unsuccessful: '+str(exc))
+              if failures==2:raise SystemExit('Neither official source could be refreshed; prior data left intact.')
+              events=sorted(merged.values(),key=lambda e:(e['date'],e['time'] or '99:99',e['code']))
+              OUTPUT.write_text(json.dumps(dict(events=events,checked=checked,sources=seed['sources']),ensure_ascii=False,indent=2)+'\n',encoding='utf-8')
+          if __name__=='__main__':main()
+          PYTHON
+      - name: Commit refreshed data only
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add kr-calendar-data.json
+          if git diff --cached --quiet; then
+            echo 'No changes.'
+          else
+            git commit -m 'Update Korean economic calendar'
+            git push
+          fi
